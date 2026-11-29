@@ -47,6 +47,29 @@ def test_401_returns_failure_with_line_error_message(requests_mock):
     assert "Authentication failed" in err
 
 
+@pytest.mark.parametrize("status", [400, 401, 403, 429])
+def test_client_error_returns_immediately_without_retry(
+    requests_mock, monkeypatch, status
+):
+    def unexpected_backoff(_seconds):
+        pytest.fail("client errors must not enter the retry backoff")
+
+    monkeypatch.setattr("src.line_client.time.sleep", unexpected_backoff)
+    requests_mock.post(
+        PUSH_URL,
+        [
+            {"status_code": status, "json": {"message": "Request rejected"}},
+            {"status_code": 200, "json": {}},
+        ],
+    )
+
+    ok, err = push_message(text="hi", group_id="C1", access_token="synthetic-token")
+
+    assert ok is False
+    assert err == f"HTTP {status}: Request rejected"
+    assert requests_mock.call_count == 1
+
+
 def test_500_retries_once_then_returns_failure(requests_mock, monkeypatch):
     monkeypatch.setattr("src.line_client.time.sleep", lambda _: None)
     requests_mock.post(PUSH_URL, status_code=500, text="Internal Server Error")
