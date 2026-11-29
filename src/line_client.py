@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from bisect import bisect_left, bisect_right
 from uuid import uuid4
 
 import requests
@@ -9,7 +10,7 @@ import requests
 DEFAULT_BASE_URL = "https://api.line.me"
 PUSH_PATH = "/v2/bot/message/push"
 DEFAULT_TIMEOUT = 10.0
-LINE_TEXT_LIMIT = 5000  # LINE's per-text-message character cap
+LINE_TEXT_LIMIT = 5000  # LINE's per-text-message UTF-16 code-unit cap
 LINE_MESSAGE_LIMIT = 5  # LINE's per-push message-object cap
 MAX_ATTEMPTS = 2
 RETRY_BACKOFF_SEC = 0.5
@@ -30,18 +31,28 @@ def _split_text(text: str) -> list[str]:
     Prefer a newline boundary so section headings and list items remain
     readable. A single overlong line is hard-split as a last resort.
     """
+    # Python counts Unicode code points, while LINE counts UTF-16 units:
+    # supplementary characters (including many emojis) take two units.
+    # Prefix counts map unit budgets back to safe Python character boundaries.
+    units = [0]
+    for char in text:
+        units.append(units[-1] + (2 if ord(char) > 0xFFFF else 1))
     chunks: list[str] = []
-    while len(text) > LINE_TEXT_LIMIT:
-        parts_needed = (len(text) + LINE_TEXT_LIMIT - 1) // LINE_TEXT_LIMIT
-        min_cut = len(text) - (parts_needed - 1) * LINE_TEXT_LIMIT
-        newline = text.rfind("\n", max(0, min_cut - 1), LINE_TEXT_LIMIT)
+    start = 0
+    while units[-1] - units[start] > LINE_TEXT_LIMIT:
+        remaining = units[-1] - units[start]
+        parts_needed = (remaining + LINE_TEXT_LIMIT - 1) // LINE_TEXT_LIMIT
+        min_units = remaining - (parts_needed - 1) * LINE_TEXT_LIMIT
+        min_cut = bisect_left(units, units[start] + min_units)
+        max_cut = bisect_right(units, units[start] + LINE_TEXT_LIMIT) - 1
+        newline = text.rfind("\n", max(start, min_cut - 1), max_cut)
         if newline < 0:
-            cut = LINE_TEXT_LIMIT
+            cut = max_cut
         else:
             cut = newline + 1  # Keep it so joining chunks reproduces the input.
-        chunks.append(text[:cut])
-        text = text[cut:]
-    chunks.append(text)
+        chunks.append(text[start:cut])
+        start = cut
+    chunks.append(text[start:])
     return chunks
 
 

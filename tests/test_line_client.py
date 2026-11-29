@@ -198,6 +198,40 @@ def test_exact_message_capacity_is_sent_without_losing_text(
     assert requests_mock.call_count == 1
 
 
+@pytest.mark.parametrize(
+    ("text", "parts"),
+    [
+        ("😀" * 2501, 2),
+        ("摘" * 4999 + "😀", 2),
+        ("😀" * 12499 + "摘\n", 5),
+    ],
+    ids=["emoji-over-one-part", "mixed-boundary", "exact-five-parts"],
+)
+def test_supplementary_unicode_respects_utf16_message_limits(
+    requests_mock, text, parts
+):
+    requests_mock.post(PUSH_URL, status_code=200, json={})
+
+    ok, err = push_message(text=text, group_id="C1", access_token="synthetic-token")
+
+    assert (ok, err) == (True, None)
+    chunks = [message["text"] for message in requests_mock.last_request.json()["messages"]]
+    assert len(chunks) == parts
+    assert all(0 < len(chunk.encode("utf-16-le")) // 2 <= LINE_TEXT_LIMIT for chunk in chunks)
+    assert "".join(chunks) == text
+    assert requests_mock.call_count == 1
+
+
+def test_emoji_over_combined_utf16_limit_is_rejected_without_request(requests_mock):
+    ok, err = push_message(
+        text="😀" * 12501, group_id="C1", access_token="synthetic-token"
+    )
+
+    assert ok is False
+    assert "too long" in err
+    assert requests_mock.request_history == []
+
+
 def test_message_over_combined_limit_rejected_without_network_call(requests_mock):
     # Deliberately no mock registration — if the function tried to send,
     # requests-mock would raise NoMockAddress. We verify nothing is sent.
