@@ -212,15 +212,6 @@ def build_digest(
 
 
 def main(argv: list[str] | None = None) -> int:
-    # Match the documented local workflow (`cp .env.example .env` followed by
-    # `python -m src.main`). Existing process variables keep priority, so CI,
-    # cron, and explicit shell configuration are never overwritten.
-    try:
-        load_dotenv(Path.cwd() / ".env", override=False)
-    except (OSError, UnicodeError) as exc:
-        sys.stderr.write(f"error: cannot read .env ({type(exc).__name__})\n")
-        return 2
-
     parser = argparse.ArgumentParser(prog="portfolio-digest")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -234,6 +225,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Render the digest AND push it to the configured LINE group.",
     )
     args = parser.parse_args(argv)
+
+    # Parse first so --help remains available even with an unreadable .env.
+    # Existing process variables retain priority over the local settings.
+    try:
+        load_dotenv(Path.cwd() / ".env", override=False)
+    except (OSError, UnicodeError) as exc:
+        sys.stderr.write(f"error: cannot read .env ({type(exc).__name__})\n")
+        return 2
 
     log_level_name = os.environ.get("LOG_LEVEL", "INFO").upper()
     log_level = getattr(logging, log_level_name, None)

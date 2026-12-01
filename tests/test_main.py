@@ -170,6 +170,27 @@ def test_invalid_dotenv_encoding_stops_before_collecting(tmp_path, monkeypatch, 
     assert capsys.readouterr().err == "error: cannot read .env (UnicodeDecodeError)\n"
 
 
+def test_help_is_available_with_invalid_dotenv_encoding(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PYTHON_DOTENV_DISABLED", raising=False)
+    (tmp_path / ".env").write_bytes(b"LOG_LEVEL=\xff\n")
+    monkeypatch.setattr(
+        main_module, "build_digest", lambda **kwargs: pytest.fail("started collectors")
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--help"])
+
+    assert exit_info.value.code == 0
+    captured = capsys.readouterr()
+    assert "usage: portfolio-digest" in captured.out
+    assert "--dry-run" in captured.out
+    assert "--push" in captured.out
+    assert captured.err == ""
+
+
 def test_push_flag_sends_rendered_message_to_line_group(
     tmp_path, monkeypatch, requests_mock, capsys
 ):
