@@ -121,6 +121,12 @@ The default and `--dry-run` modes do not send to LINE, require LINE credentials,
 
 `--push` and `--dry-run` are mutually exclusive — argparse enforces it.
 
+### Long digests and delivery limits
+
+Long digests are split into at most five text messages in a single LINE push request. Each part is limited to 5,000 UTF-16 code units, not Python characters: many emoji use two units. Splitting preserves all text and prefers newline boundaries where the remaining text still fits.
+
+If the digest needs more than five parts, the bot rejects it before calling LINE rather than truncating it or sending a partial digest. The CLI exits with rc=3 and reports `message too long` on stderr. Reduce the rendered content before retrying; `--dry-run` prints a preview but does not validate LINE delivery limits. See [src/line_client.py](src/line_client.py) for the splitting and preflight checks.
+
 ## Tests
 
 ```bash
