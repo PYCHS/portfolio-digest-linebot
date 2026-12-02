@@ -52,6 +52,11 @@ def load_prices(
         with path.open(encoding="utf-8-sig", newline="") as f:
             reader = csv.DictReader(f)
             fieldnames = list(reader.fieldnames or [])
+            duplicates = sorted({
+                name for name in fieldnames if fieldnames.count(name) > 1
+            })
+            if duplicates:
+                return None, [f"prices: duplicate columns {duplicates}"]
             missing = REQUIRED_COLUMNS - set(fieldnames)
             if missing:
                 return None, [f"prices: missing columns {sorted(missing)}"]

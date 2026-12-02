@@ -3,6 +3,8 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
+
 from src.models import PricePoint
 from src.sources.prices import load_prices, merge_live_prices
 
@@ -59,6 +61,29 @@ def test_missing_required_columns_is_reported():
     prices, exc = load_prices(FIXTURES / "prices_missing_columns.csv")
     assert prices is None
     assert exc == ["prices: missing columns ['price']"]
+
+
+@pytest.mark.parametrize("column", ["isin_or_code", "price", "as_of"])
+def test_duplicate_header_columns_are_rejected_instead_of_overwriting(
+    tmp_path, column
+):
+    path = tmp_path / "prices.csv"
+    columns = ["isin_or_code", "price", "as_of", column]
+    replacement = {
+        "isin_or_code": "XS0000000002",
+        "price": "98.00",
+        "as_of": "2026-04-20",
+    }[column]
+    values = ["XS0000000001", "99.25", "2026-04-24", replacement]
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(columns)
+        writer.writerow(values)
+
+    prices, exc = load_prices(path)
+
+    assert prices is None
+    assert exc == [f"prices: duplicate columns ['{column}']"]
 
 
 def test_bad_rows_are_skipped_individually_and_reported():
