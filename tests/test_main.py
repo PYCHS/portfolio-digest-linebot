@@ -122,6 +122,52 @@ def test_dry_run_renders_message_with_data_from_all_sources(
     assert "餘額：USD 1,055.00 | CHF 0.00" in out
 
 
+@pytest.mark.parametrize(
+    ("collector", "field", "source"),
+    [
+        ("fetch_news", "news", "news"),
+        ("fetch_fx", "fx", "fx"),
+        ("load_ledger", "cashflow", "ledger"),
+        ("load_positions", "snapshot", "positions"),
+        ("project_cashflows", "projected", "schedule"),
+    ],
+)
+def test_collector_exception_preserves_other_digest_sections(
+    tmp_path, monkeypatch, requests_mock, collector, field, source
+):
+    paths = _write_files(tmp_path)
+    _setup_http(requests_mock)
+    kwargs = dict(
+        now=NOW,
+        watchlist_path=paths["watchlist"],
+        seen_path=paths["seen"],
+        ledger_path=paths["ledger"],
+        positions_path=paths["positions"],
+        prices_path=tmp_path / "prices.csv",
+        recurring_path=tmp_path / "recurring.csv",
+        fetch_live_quotes=False,
+        persist_seen=False,
+    )
+    baseline = main_module.build_digest(**kwargs)
+    fields = ("news", "fx", "cashflow", "snapshot", "projected", "greeting")
+    assert all(getattr(baseline, name) is not None for name in fields)
+
+    def fail_collector(*_args, **_kwargs):
+        raise RuntimeError("simulated collector failure")
+
+    monkeypatch.setattr(main_module, collector, fail_collector)
+    digest = main_module.build_digest(**kwargs)
+
+    assert getattr(digest, field) is None
+    for name in fields:
+        if name != field:
+            assert getattr(digest, name) == getattr(baseline, name)
+    assert digest.exceptions == baseline.exceptions + [
+        f"{source}: unexpected RuntimeError"
+    ]
+    assert not paths["seen"].exists()
+
+
 def test_default_run_renders_to_stdout_without_pushing(
     tmp_path, monkeypatch, requests_mock, capsys
 ):
