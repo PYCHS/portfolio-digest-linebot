@@ -178,6 +178,12 @@ def _get(session: requests.Session, url: str, timeout: float) -> str | None:
             resp = session.get(url, timeout=timeout, headers={"User-Agent": USER_AGENT})
             resp.raise_for_status()
         except requests.RequestException as exc:
+            # Retrying a missing or forbidden page cannot repair the request.
+            # Keep the existing retry budget for transient HTTP failures.
+            if isinstance(exc, requests.HTTPError) and exc.response is not None:
+                status = exc.response.status_code
+                if 400 <= status < 500 and status not in (408, 429):
+                    raise
             last = exc
             if attempt + 1 < FETCH_MAX_ATTEMPTS:
                 time.sleep(FETCH_RETRY_BACKOFF_SEC)

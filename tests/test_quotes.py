@@ -321,14 +321,39 @@ def test_malformed_positions_csv_is_reported_without_any_request(
     assert requests_mock.request_history == []
 
 
-def test_transient_failure_is_retried_once(tmp_path, requests_mock):
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 410])
+def test_client_error_is_not_retried(tmp_path, requests_mock, monkeypatch, status):
+    requests_mock.get(DOW_URL, status_code=status)
+    monkeypatch.setattr(
+        quotes_mod.time, "sleep", lambda _s: pytest.fail("unexpected retry backoff")
+    )
+
+    got, exc = fetch_quotes(_positions(tmp_path, DOW_ROW), TODAY)
+
+    assert got == {}
+    assert exc == ["quotes US260543BY86: HTTPError"]
+    assert len(requests_mock.request_history) == 1
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        {"exc": requests.exceptions.ConnectTimeout},
+        {"status_code": 408},
+        {"status_code": 429},
+        {"status_code": 503},
+    ],
+    ids=["timeout", "request-timeout", "rate-limit", "service-unavailable"],
+)
+def test_transient_failure_is_retried_once(tmp_path, requests_mock, failure):
     requests_mock.get(
         DOW_URL,
-        [{"exc": requests.exceptions.ConnectTimeout}, {"text": PUBLIC_DOW}],
+        [failure, {"text": PUBLIC_DOW}],
     )
     got, exc = fetch_quotes(_positions(tmp_path, DOW_ROW), TODAY)
     assert exc == []
     assert got["US260543BY86"].price == Decimal("130.69")
+    assert len(requests_mock.request_history) == 2
 
 
 def test_public_com_is_sent_a_browser_user_agent(tmp_path, requests_mock):
