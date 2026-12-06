@@ -8,6 +8,7 @@ import pytest
 
 import src.main as main_module
 from src.dedup import load_seen, normalize
+from src.line_client import LINE_MESSAGE_LIMIT, LINE_TEXT_LIMIT
 from src.main import main
 from src.models import PricePoint
 
@@ -379,6 +380,48 @@ def test_first_push_failure_keeps_news_available_for_retry(
     assert [entry.title_norm for entry in load_seen(paths["seen"])] == [
         normalize(headline)
     ]
+
+
+@pytest.mark.parametrize("existing_seen", [False, True])
+def test_oversized_digest_restores_seen_state_without_calling_line(
+    tmp_path, monkeypatch, requests_mock, capsys, existing_seen
+):
+    paths = _write_files(tmp_path)
+    _setup_env(monkeypatch, paths)
+    _setup_http(requests_mock)
+    monkeypatch.setenv("LINE_CHANNEL_ACCESS_TOKEN", "synthetic-token")
+    monkeypatch.setenv("LINE_GROUP_ID", "C-synthetic-group")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    original_seen = (
+        b'{"entries": [{"title_norm": "older headline", '
+        b'"first_seen": "2026-04-25T09:00:00+08:00"}]}\n'
+    )
+    if existing_seen:
+        paths["seen"].write_bytes(original_seen)
+
+    recorded_before_delivery = []
+
+    def oversized_render(_digest):
+        # Confirm collection really advanced dedup state before exercising
+        # the real LINE client's local size check (not a mocked failure).
+        recorded_before_delivery.extend(load_seen(paths["seen"]))
+        return "x" * (LINE_TEXT_LIMIT * LINE_MESSAGE_LIMIT + 1)
+
+    monkeypatch.setattr(main_module, "render", oversized_render)
+
+    assert main(["--push"]) == 3
+
+    captured = capsys.readouterr()
+    assert "message too long" in captured.err
+    assert captured.out == ""
+    assert normalize("ACME Q1 results in line with guidance") in {
+        entry.title_norm for entry in recorded_before_delivery
+    }
+    if existing_seen:
+        assert paths["seen"].read_bytes() == original_seen
+    else:
+        assert not paths["seen"].exists()
+    assert not any("line.me" in r.url for r in requests_mock.request_history)
 
 
 def test_restore_does_not_reuse_another_runs_temp_file(tmp_path):
