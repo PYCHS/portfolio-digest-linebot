@@ -135,6 +135,34 @@ pytest
 
 Network calls are mocked (`requests-mock`), so the suite never contacts live RSS, FX, or LINE services. The CI workflow runs the full suite on every push and pull request.
 
+### Adding HTTP tests
+
+Run a focused module while working, then the full suite before committing:
+
+```bash
+python -m pytest tests/test_line_client.py
+python -m pytest
+```
+
+Use the `requests_mock` fixture to register every expected response. For example:
+
+```python
+from src.line_client import push_message
+
+
+def test_line_delivery(requests_mock):
+    requests_mock.post(
+        "https://api.line.me/v2/bot/message/push", status_code=200, json={}
+    )
+
+    assert push_message(
+        text="Test digest", group_id="C-test", access_token="test-token"
+    ) == (True, None)
+    assert requests_mock.call_count == 1
+```
+
+The automatic guard in `tests/conftest.py` fails unmocked `requests` network access with `Unmocked requests network access blocked`; with `requests_mock` active, an unregistered URL instead raises `NoMockAddress`. Register the missing response rather than disabling the guard or contacting the live service. Keep test data in `tmp_path` or `tests/fixtures`, and use synthetic identifiers and tokens as above—no real portfolio files or credentials are needed.
+
 ## Scheduling
 
 The CLI is a single-shot job; schedule it once per day at the desired Asia/Taipei wall-clock time. Three options are wired up.
