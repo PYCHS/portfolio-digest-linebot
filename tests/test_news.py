@@ -36,6 +36,46 @@ def test_happy_path_returns_one_item_per_enabled_issuer(requests_mock, tmp_path)
     assert items[1].source == "Reuters"
 
 
+@pytest.mark.parametrize(
+    ("encoding", "content_type", "declaration", "headline"),
+    [
+        ("utf-8", "text/xml", ' encoding="UTF-8"', "公司公布季度業績"),
+        ("big5", "text/xml", ' encoding="Big5"', "公司公布季度業績"),
+        ("windows-1252", "text/xml; charset=windows-1252", "", "Café reports growth"),
+    ],
+    ids=["xml-declared-utf8", "xml-declared-big5", "http-declared-windows1252"],
+)
+def test_feed_encoding_preserves_non_ascii_headlines(
+    requests_mock, tmp_path, monkeypatch, encoding, content_type, declaration, headline
+):
+    rss = _read("rss_acme.xml").replace(
+        ' encoding="UTF-8"', declaration
+    ).replace("ACME Q1 results in line with guidance", headline)
+    requests_mock.get(
+        ACME_RSS_URL,
+        content=rss.encode(encoding),
+        headers={"Content-Type": content_type},
+    )
+    requests_mock.get(GN_URL, text=_read("rss_google_beta.xml"))
+    original_get = requests.get
+
+    def get_with_http_encoding(*args, **kwargs):
+        response = original_get(*args, **kwargs)
+        # Byte responses from requests-mock omit the encoding assignment
+        # performed by requests' real HTTPAdapter when it reads the headers.
+        response.encoding = requests.utils.get_encoding_from_headers(response.headers)
+        return response
+
+    monkeypatch.setattr("src.sources.news.requests.get", get_with_http_encoding)
+
+    items, exc = fetch_news(
+        WATCHLIST, tmp_path / "seen.json", now=NOW, persist_seen=False
+    )
+
+    assert exc == []
+    assert items[0].summary == headline
+
+
 def test_seen_write_failure_keeps_collected_news(requests_mock, tmp_path, monkeypatch):
     requests_mock.get(ACME_RSS_URL, text=_read("rss_acme.xml"))
     requests_mock.get(GN_URL, text=_read("rss_google_beta.xml"))

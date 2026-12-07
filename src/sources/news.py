@@ -51,7 +51,13 @@ def _fetch_entries(url: str, timeout: float) -> list[dict[str, Any]]:
                 url, timeout=timeout, headers={"User-Agent": USER_AGENT}
             )
             resp.raise_for_status()
-            parsed = feedparser.parse(resp.text)
+            # Let the XML parser combine the original bytes, declaration and
+            # HTTP charset. requests' text/* default can corrupt Big5 feeds
+            # before their XML encoding declaration is considered.
+            parsed = feedparser.parse(
+                resp.content,
+                response_headers={"content-type": resp.headers.get("Content-Type", "")},
+            )
             return list(parsed.entries)
         except requests.RequestException as exc:
             last_exc = exc
