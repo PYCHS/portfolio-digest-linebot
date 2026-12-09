@@ -356,6 +356,43 @@ def test_transient_failure_is_retried_once(tmp_path, requests_mock, failure):
     assert len(requests_mock.request_history) == 2
 
 
+@pytest.mark.parametrize("caller_owned", [False, True], ids=["owned", "borrowed"])
+@pytest.mark.parametrize("source_fails", [False, True], ids=["success", "failure"])
+def test_quote_session_lifetime_respects_ownership(
+    tmp_path, requests_mock, monkeypatch, caller_owned, source_fails
+):
+    requests_mock.get(
+        DOW_URL, status_code=503 if source_fails else 200, text=PUBLIC_DOW
+    )
+    session = requests.Session()
+    original_close = session.close
+    closes = []
+
+    def track_close():
+        closes.append(True)
+        original_close()
+
+    monkeypatch.setattr(session, "close", track_close)
+    monkeypatch.setattr(quotes_mod.requests, "Session", lambda: session)
+    try:
+        got, exc = fetch_quotes(
+            _positions(tmp_path, DOW_ROW),
+            TODAY,
+            session=session if caller_owned else None,
+        )
+
+        assert bool(got) is not source_fails
+        assert exc == (["quotes US260543BY86: HTTPError"] if source_fails else [])
+        assert closes == ([] if caller_owned else [True])
+        if caller_owned:
+            # The caller can continue using the borrowed session afterward.
+            requests_mock.get("https://example.com/next", text="still usable")
+            assert session.get("https://example.com/next").text == "still usable"
+            assert closes == []
+    finally:
+        original_close()
+
+
 def test_public_com_is_sent_a_browser_user_agent(tmp_path, requests_mock):
     """The default python-requests UA gets blocked."""
     requests_mock.get(DOW_URL, text=PUBLIC_DOW)
