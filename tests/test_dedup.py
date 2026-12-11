@@ -21,6 +21,25 @@ def test_normalize_lowercases_strips_punctuation_and_collapses_whitespace():
     assert normalize("  Multiple   spaces\tand\nnewlines  ") == "multiple spaces and newlines"
 
 
+@pytest.mark.parametrize(
+    ("composed", "decomposed"),
+    [
+        ("Café reports growth", "Cafe\u0301 reports growth"),
+        ("가 company reports growth", "\u1100\u1161 company reports growth"),
+    ],
+    ids=["latin-accent", "hangul-syllable"],
+)
+def test_canonically_equivalent_unicode_titles_are_exact_duplicates(
+    composed, decomposed
+):
+    assert normalize(composed) == normalize(decomposed)
+    for stored, incoming in [(composed, decomposed), (decomposed, composed)]:
+        seen = [SeenEntry(title_norm=normalize(stored), first_seen=NOW.isoformat())]
+        assert is_duplicate(incoming, seen, threshold=1.0) is True
+    # Canonical equivalence must not become general accent stripping.
+    assert normalize("Café") != normalize("Cafe")
+
+
 def test_is_duplicate_exact_match():
     seen = [SeenEntry(title_norm=normalize("ACME Q1 results"), first_seen=NOW.isoformat())]
     assert is_duplicate("ACME Q1 results", seen, threshold=0.85) is True

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -14,7 +15,9 @@ _WS_RE = re.compile(r"\s+")
 
 
 def normalize(title: str) -> str:
-    s = title.lower()
+    # Feeds can encode the same visible headline with composed or combining
+    # characters. Compose first so punctuation stripping preserves accents.
+    s = unicodedata.normalize("NFC", title).lower()
     s = _PUNCT_RE.sub(" ", s)
     s = _WS_RE.sub(" ", s).strip()
     return s
