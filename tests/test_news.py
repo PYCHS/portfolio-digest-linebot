@@ -776,16 +776,14 @@ def test_user_schema_does_not_silently_skip_any_issuer(tmp_path, requests_mock):
 
 
 def test_direct_feeds_are_fetched_in_parallel(monkeypatch, tmp_path):
-    """Four issuers × one slow feed: sequential total would be ~0.8s (4 ×
-    0.2s); the parallel implementation should finish in roughly the slowest
-    single fetch plus thread-pool overhead. Patches _fetch_entries directly
-    so the timing reflects the orchestrator's parallelism (requests_mock
-    serializes its dispatcher under a lock, defeating thread-level timing
-    tests through the HTTP layer)."""
-    import time as _time
+    """All four fetches must start before any can finish, independent of CI speed.
+
+    Patch above requests-mock, whose dispatcher lock serializes callbacks.
+    The barrier timeout only bounds failures, not successful run time.
+    """
+    from threading import Barrier
     from src.sources import news as news_mod
 
-    delay = 0.2
     fresh_pubdate = (NOW - timedelta(hours=1)).utctimetuple()
     # Titles must be sufficiently dissimilar (the dedup similarity threshold
     # defaults to 0.85) — otherwise the first item poisons the seen list and
@@ -797,15 +795,17 @@ def test_direct_feeds_are_fetched_in_parallel(monkeypatch, tmp_path):
         "https://example.com/d.rss": "Delta Holdings restructures debt portfolio",
     }
 
-    def slow_fetch(url: str, timeout: float):
-        _time.sleep(delay)
+    started = Barrier(len(titles), timeout=5)
+
+    def concurrent_fetch(url: str, timeout: float):
+        started.wait()
         return [{
             "title": titles[url],
             "link": url,
             "published_parsed": fresh_pubdate,
         }]
 
-    monkeypatch.setattr(news_mod, "_fetch_entries", slow_fetch)
+    monkeypatch.setattr(news_mod, "_fetch_entries", concurrent_fetch)
 
     wl = tmp_path / "wl.yaml"
     wl.write_text(
@@ -818,14 +818,9 @@ def test_direct_feeds_are_fetched_in_parallel(monkeypatch, tmp_path):
         encoding="utf-8",
     )
 
-    t0 = _time.monotonic()
-    items, _ = fetch_news(wl, tmp_path / "seen.json", now=NOW)
-    elapsed = _time.monotonic() - t0
+    items, exc = fetch_news(wl, tmp_path / "seen.json", now=NOW)
 
-    assert elapsed < 0.5, (
-        f"4 × {delay}s fetches took {elapsed:.2f}s — looks sequential "
-        f"(would be ~{4 * delay}s)"
-    )
+    assert exc == []
     assert {i.issuer_id for i in items} == {"A", "B", "C", "D"}
 
 
