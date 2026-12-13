@@ -121,6 +121,16 @@ The default and `--dry-run` modes do not send to LINE, require LINE credentials,
 
 `--push` and `--dry-run` are mutually exclusive — argparse enforces it.
 
+### Exit codes and partial data
+
+| Exit code | Meaning | What to check |
+| --- | --- | --- |
+| `0` | The preview was printed, or LINE accepted the push. | Inspect the digest for missing data and source errors; success does not guarantee complete data. |
+| `2` | Arguments or configuration were rejected before collection. | Read stderr and correct the flags, environment settings, or unreadable `.env` file. |
+| `3` | LINE delivery failed, including a digest rejected locally for exceeding message limits. | Read stderr; resolve the delivery error or reduce the message before retrying. |
+
+Collectors fail independently, so a digest with unavailable news, FX, or holdings can still exit with `0`. Look for `資料缺漏` and `異常` in its `🧾 備註` section, not just the process exit code. The header `✅ 狀態：一切正常` means no collected news item carries an alert flag; it is **not** a data-health check. A preview's `0` also does not prove that LINE credentials or delivery will work, since previews do not call LINE.
+
 ### Long digests and delivery limits
 
 Long digests are split into at most five text messages in a single LINE push request. Each part is limited to 5,000 UTF-16 code units, not Python characters: many emoji use two units. Splitting preserves all text and prefers newline boundaries where the remaining text still fits.
