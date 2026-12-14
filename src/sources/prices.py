@@ -25,6 +25,10 @@ _DATE_FORMATS = ("%Y-%m-%d", "%Y/%m/%d", "%Y%m%d")
 
 def _parse_as_of(raw: str, row_n: int, exceptions: list[str]) -> Date | None:
     for fmt in _DATE_FORMATS:
+        # strptime accepts unpadded month/day fields, so a compact value
+        # like 2026111 is ambiguous. Only YYYYMMDD has fixed boundaries.
+        if fmt == "%Y%m%d" and len(raw) != 8:
+            continue
         try:
             return datetime.strptime(raw, fmt).date()
         except ValueError:

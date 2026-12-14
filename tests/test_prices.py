@@ -125,6 +125,22 @@ def test_unparseable_date_keeps_the_price_but_drops_the_date():
     assert prices["US0000000004"].as_of is None
 
 
+@pytest.mark.parametrize("raw_date", ["202611", "2026111"])
+def test_short_compact_date_is_not_guessed(tmp_path, raw_date):
+    path = tmp_path / "prices.csv"
+    path.write_text(
+        "isin_or_code,price,as_of\n"
+        f"XS0000000001,99.50,{raw_date}\n",
+        encoding="utf-8",
+    )
+
+    prices, exc = load_prices(path)
+
+    assert prices["XS0000000001"].price == Decimal("99.50")
+    assert prices["XS0000000001"].as_of is None
+    assert exc == [f"prices row 2: bad as_of '{raw_date}'"]
+
+
 def test_future_date_keeps_the_price_but_drops_the_date(tmp_path):
     path = tmp_path / "prices.csv"
     path.write_text(
