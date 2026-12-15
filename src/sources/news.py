@@ -112,7 +112,11 @@ def _entry_text(entry: dict[str, Any], key: str) -> str:
 
 def _entry_title(entry: dict[str, Any]) -> str:
     title = _entry_text(entry, "title")
-    return title if len(title) <= MAX_NEWS_TITLE_CHARS else ""
+    if len(title) > MAX_NEWS_TITLE_CHARS:
+        return ""
+    # Feed layout whitespace must not create extra digest lines or split a
+    # multiword alert keyword before the display and risk scans share it.
+    return " ".join(title.split())
 
 
 def _entry_is_fresh(entry: dict[str, Any], cutoff: datetime, now: datetime) -> bool:

@@ -76,6 +76,42 @@ def test_feed_encoding_preserves_non_ascii_headlines(
     assert items[0].summary == headline
 
 
+@pytest.mark.parametrize(
+    ("raw_title", "expected_title", "alert"),
+    [
+        ("ACME\n announces\t growth", "ACME announces growth", False),
+        ("ACME credit\n rating downgrade", "ACME credit rating downgrade", True),
+    ],
+    ids=["single-line-headline", "multiword-alert"],
+)
+def test_headline_whitespace_is_normalized_before_display_and_alert_scan(
+    requests_mock, tmp_path, raw_title, expected_title, alert
+):
+    watchlist = tmp_path / "watchlist.yaml"
+    watchlist.write_text(
+        "issuers:\n  - id: ACME\n"
+        f"    rss: [{ACME_RSS_URL}]\n"
+        "settings:\n  alert_keywords: ['credit rating']\n",
+        encoding="utf-8",
+    )
+    requests_mock.get(
+        ACME_RSS_URL,
+        text=_read("rss_acme.xml").replace(
+            "ACME Q1 results in line with guidance", raw_title
+        ),
+    )
+
+    items, exc = fetch_news(
+        watchlist, tmp_path / "seen.json", now=NOW, persist_seen=False
+    )
+
+    assert exc == []
+    assert len(items) == 1
+    assert items[0].summary == expected_title
+    assert items[0].is_alert is alert
+    assert requests_mock.call_count == 1
+
+
 def test_seen_write_failure_keeps_collected_news(requests_mock, tmp_path, monkeypatch):
     requests_mock.get(ACME_RSS_URL, text=_read("rss_acme.xml"))
     requests_mock.get(GN_URL, text=_read("rss_google_beta.xml"))
