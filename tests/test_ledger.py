@@ -123,6 +123,28 @@ def test_row_on_first_of_month_counts_in_mtd_not_today():
     assert cf.today["USD"] == Decimal("55.00")
 
 
+def test_new_year_resets_mtd_without_resetting_historical_balances(tmp_path):
+    path = tmp_path / "ledger.csv"
+    path.write_text(
+        "date,amount,currency,category,description\n"
+        "2025-01-01,100.00,USD,deposit,Same month last year\n"
+        "2025-12-31,20.00,USD,deposit,Previous year funding\n"
+        "2025-12-31,-2.00,CHF,fee,Previous year fee\n"
+        "2026-01-01,5.00,USD,coupon,New year coupon\n"
+        "2026-01-01,3.00,CHF,coupon,New year coupon\n"
+        "2026-01-02,999.00,USD,deposit,Future funding\n",
+        encoding="utf-8",
+    )
+
+    cashflow, exc = load_ledger(path, today=date(2026, 1, 1))
+
+    assert exc == []
+    assert cashflow is not None
+    assert cashflow.today == {"USD": Decimal("5.00"), "CHF": Decimal("3.00")}
+    assert cashflow.mtd == {"USD": Decimal("5.00"), "CHF": Decimal("3.00")}
+    assert cashflow.bal == {"USD": Decimal("125.00"), "CHF": Decimal("1.00")}
+
+
 def test_too_few_columns_logs_exception_and_keeps_valid_rows(tmp_path):
     p = tmp_path / "short_row.csv"
     p.write_text(
