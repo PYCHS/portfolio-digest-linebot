@@ -54,6 +54,31 @@ def test_currency_column_used_when_present():
     }
 
 
+@pytest.mark.parametrize(
+    ("column", "conflicting_value"), [("cost", "9000"), ("currency", "CHF")]
+)
+def test_duplicate_columns_do_not_silently_overwrite_position_values(
+    tmp_path, column, conflicting_value
+):
+    path = tmp_path / "positions.csv"
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow([
+            "instrument_type", "issuer_or_name", "buy_price", "cost",
+            "annual_interest", "semiannual_interest", "coupon_dates",
+            "currency", column,
+        ])
+        writer.writerow([
+            "bond", "Test issuer", "100", "1000", "50", "25",
+            "5/1;11/1", "USD", conflicting_value,
+        ])
+
+    snapshot, exc = load_positions(path, today=TODAY)
+
+    assert snapshot is None
+    assert exc == [f"positions: duplicate columns ['{column}']"]
+
+
 def test_default_currency_when_no_currency_column():
     snap, _ = load_positions(FIXTURES / "positions_basic.csv", today=TODAY)
     assert set(snap.total_cost.keys()) == {"USD"}

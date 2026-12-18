@@ -130,6 +130,13 @@ def load_positions(
         with path.open(encoding="utf-8-sig", newline="") as f:
             reader = csv.DictReader(f)
             fieldnames = list(reader.fieldnames or [])
+            # DictReader silently keeps the last value for a repeated name,
+            # which can change costs or currencies without a row error.
+            duplicates = sorted({
+                name for name in fieldnames if fieldnames.count(name) > 1
+            })
+            if duplicates:
+                return None, [f"positions: duplicate columns {duplicates}"]
             missing = REQUIRED_COLUMNS - set(fieldnames)
             if missing:
                 return None, [f"positions: missing columns {sorted(missing)}"]
