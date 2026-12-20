@@ -46,6 +46,8 @@ template.txt               # message template (single source of truth)
 
 ## Setup
 
+On Windows, installation includes `tzdata` so Python can resolve IANA time zones such as `Asia/Taipei` without a system time-zone database. See the [Python `zoneinfo` data-source documentation](https://docs.python.org/3/library/zoneinfo.html#data-sources).
+
 ```bash
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
