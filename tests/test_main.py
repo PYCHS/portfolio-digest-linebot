@@ -58,6 +58,12 @@ def _setup_env(monkeypatch, paths: dict[str, Path]) -> None:
     monkeypatch.setenv("POSITIONS_PATH", str(paths["positions"]))
     monkeypatch.setenv("WATCHLIST_PATH", str(paths["watchlist"]))
     monkeypatch.setenv("NEWS_SEEN_PATH", str(paths["seen"]))
+    # Optional inputs must also stay inside the fixture directory; otherwise
+    # inherited environment settings or .env can expose developer data here.
+    fixture_dir = paths["seen"].parent
+    monkeypatch.setenv("PRICES_PATH", str(fixture_dir / "prices.csv"))
+    monkeypatch.setenv("RECURRING_PATH", str(fixture_dir / "recurring.csv"))
+    monkeypatch.setenv("LLM_CONTEXT_PATH", str(fixture_dir / "llm_context.txt"))
     monkeypatch.setenv("TIMEZONE", "Asia/Taipei")
     # Scraping live quote sources is not what these CLI tests exercise;
     # the collector has its own suite. Individual tests re-enable it.
@@ -167,6 +173,30 @@ def test_collector_exception_preserves_other_digest_sections(
         f"{source}: unexpected RuntimeError"
     ]
     assert not paths["seen"].exists()
+
+
+@pytest.mark.parametrize("variable", ["PRICES_PATH", "RECURRING_PATH", "LLM_CONTEXT_PATH"])
+def test_cli_fixture_does_not_read_inherited_optional_files(
+    tmp_path, monkeypatch, requests_mock, capsys, variable
+):
+    paths = _write_files(tmp_path)
+    inherited = tmp_path / "developer-owned-input.txt"
+    inherited.write_text("not test fixture data", encoding="utf-8")
+    monkeypatch.setenv(variable, str(inherited))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    _setup_env(monkeypatch, paths)
+    _setup_http(requests_mock)
+    original_open = Path.open
+
+    def guarded_open(self, *args, **kwargs):
+        if self == inherited:
+            pytest.fail(f"CLI test read inherited {variable}")
+        return original_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", guarded_open)
+
+    assert main(["--dry-run"]) == 0
+    assert "每日投資摘要" in capsys.readouterr().out
 
 
 def test_default_run_renders_to_stdout_without_pushing(
