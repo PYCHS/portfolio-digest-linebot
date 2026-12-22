@@ -35,6 +35,25 @@ def test_request_has_uuid_retry_key(requests_mock):
     assert str(UUID(retry_key)) == retry_key
 
 
+def test_independent_pushes_use_distinct_retry_keys(requests_mock):
+    requests_mock.post(PUSH_URL, status_code=200, json={})
+
+    # Even identical digests sent independently must not be deduplicated as
+    # retries of an earlier delivery.
+    for _ in range(2):
+        assert push_message(
+            text="hello", group_id="C1", access_token="synthetic-token"
+        ) == (True, None)
+
+    first, second = requests_mock.request_history
+    first_key = first.headers["X-Line-Retry-Key"]
+    second_key = second.headers["X-Line-Retry-Key"]
+    assert str(UUID(first_key)) == first_key
+    assert str(UUID(second_key)) == second_key
+    assert first_key != second_key
+    assert first.json() == second.json()
+
+
 def test_401_returns_failure_with_line_error_message(requests_mock):
     requests_mock.post(
         PUSH_URL,
