@@ -249,6 +249,32 @@ def test_recurring_monthly_with_end_date(tmp_path):
     assert proj.net == {"USD": Decimal("3050.01")}
 
 
+@pytest.mark.parametrize("schedule", ["monthly:8", "yearly:8/8;9/8;10/8"])
+def test_recurring_single_day_bounds_include_only_the_bounded_payment(
+    tmp_path, schedule
+):
+    recurring = _write(
+        tmp_path,
+        "recurring.csv",
+        RECURRING_HEADER
+        + f"Bounded coupon,USD,100,{schedule},2026-09-08,2026-09-08,coupon,0\n",
+    )
+
+    proj, exc = project_cashflows(
+        tmp_path / "nope.csv", recurring, TODAY, horizon_days=90
+    )
+
+    # August and October payments fall inside the projection horizon, but
+    # outside this contract's bounds. Both bounds include September's payment.
+    assert exc == []
+    assert [(event.date, event.amount) for event in proj.events] == [
+        (date(2026, 9, 8), Decimal("100"))
+    ]
+    assert proj.net == {"USD": Decimal("100")}
+    assert proj.next_inflow == proj.events[0]
+    assert proj.next_inflow_days == (date(2026, 9, 8) - TODAY).days
+
+
 @pytest.mark.parametrize(
     ("year", "day", "months"),
     [
