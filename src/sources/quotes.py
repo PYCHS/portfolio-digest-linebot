@@ -76,9 +76,14 @@ class _Target:
 
 
 def _parse_date(raw: str) -> Date | None:
+    raw = raw.strip()
     for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y", "%Y%m%d"):
+        # strptime accepts unpadded compact fields, guessing a maturity from
+        # truncated input. Bond identity checks require unambiguous YYYYMMDD.
+        if fmt == "%Y%m%d" and len(raw) != 8:
+            continue
         try:
-            return datetime.strptime(raw.strip(), fmt).date()
+            return datetime.strptime(raw, fmt).date()
         except ValueError:
             continue
     return None

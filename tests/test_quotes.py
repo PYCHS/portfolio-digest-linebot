@@ -149,6 +149,33 @@ def test_missing_holding_identity_field_is_rejected_before_lookup(
     assert requests_mock.request_history == []
 
 
+@pytest.mark.parametrize("maturity", ["2039515", "203911"])
+def test_truncated_compact_maturity_is_rejected_before_lookup(
+    tmp_path, requests_mock, maturity
+):
+    requests_mock.get(DOW_URL, text=PUBLIC_DOW)
+    row = DOW_ROW.replace("2039-05-15", maturity)
+
+    got, exc = fetch_quotes(_positions(tmp_path, row), TODAY)
+
+    assert got == {}
+    assert exc == [
+        "quotes row 2: missing or invalid maturity for 'US260543BY86'"
+    ]
+    assert requests_mock.request_history == []
+
+
+def test_complete_compact_maturity_remains_supported(tmp_path, requests_mock):
+    requests_mock.get(DOW_URL, text=PUBLIC_DOW)
+    row = DOW_ROW.replace("2039-05-15", " 20390515 ")
+
+    got, exc = fetch_quotes(_positions(tmp_path, row), TODAY)
+
+    assert exc == []
+    assert got["US260543BY86"].price == Decimal("130.69")
+    assert requests_mock.call_count == 1
+
+
 def test_duplicate_lots_fetch_their_shared_isin_only_once(tmp_path, requests_mock):
     """Multiple lots of one bond share one market quote.
 
