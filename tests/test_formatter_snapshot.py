@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -684,6 +685,26 @@ def test_unrealized_missing_quote_caveat_is_scoped_to_its_currency():
 
     assert "- 合計未實現：+75.00 USD（未含 1 檔無報價）" in out
     assert "- 合計未實現：+50.00 CHF\n" in out
+    assert "CHF（未含" not in out
+
+
+def test_unrealized_total_discloses_quoted_holdings_without_calculable_pnl():
+    quoted, unquoted = _all_populated().snapshot.prices
+    unknown_quantity = replace(quoted, name="Missing quantity", pnl=None)
+    unknown_entry = replace(
+        quoted, name="Missing entry price", buy_price=None, change_pct=None, pnl=None
+    )
+    chf_quoted = replace(quoted, name="CHF bond", currency="CHF")
+    snap = _snapshot_with_prices(
+        prices=[quoted, unquoted, unknown_quantity, unknown_entry, chf_quoted],
+        unrealized={"USD": Decimal("75.00"), "CHF": Decimal("75.00")},
+    )
+
+    out = render(_with_snapshot(snap))
+
+    # Unquoted holdings are counted separately, not again as unknown P/L.
+    assert "- 合計未實現：+75.00 USD（未含 1 檔無報價、2 檔損益不明）" in out
+    assert "- 合計未實現：+75.00 CHF\n" in out
     assert "CHF（未含" not in out
 
 

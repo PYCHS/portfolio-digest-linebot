@@ -214,15 +214,25 @@ def render(d: DigestInput) -> str:
         s = d.snapshot
         for h in s.prices:
             lines.append(_price_line(h))
-        # Flagged rather than hidden: a total that quietly skips two unquoted
-        # bonds is worse than no total at all.
+        # Disclose every omitted holding: a quote alone is not enough to
+        # calculate P/L when the entry price or quantity is unavailable.
         for ccy in sorted(s.unrealized):
             unquoted = sum(
                 1
                 for h in s.prices
                 if h.currency == ccy and h.current_price is None
             )
-            suffix = f"（未含 {unquoted} 檔無報價）" if unquoted else ""
+            uncalculated = sum(
+                1
+                for h in s.prices
+                if h.currency == ccy and h.current_price is not None and h.pnl is None
+            )
+            omissions: list[str] = []
+            if unquoted:
+                omissions.append(f"{unquoted} 檔無報價")
+            if uncalculated:
+                omissions.append(f"{uncalculated} 檔損益不明")
+            suffix = f"（未含 {'、'.join(omissions)}）" if omissions else ""
             lines.append(f"- 合計未實現：{s.unrealized[ccy]:+,.2f} {ccy}{suffix}")
     lines.append("")
 
